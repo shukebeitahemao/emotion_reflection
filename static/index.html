@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>情感反映系统</title>
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0f1117; --surface: #1a1d27; --surface2: #22263a; --surface3: #2a2f45;
+  --border: #2e3250; --text: #e2e8f0; --text2: #8892b0; --text3: #4a5568;
+  --accent: #7c6af7; --green: #4ade80; --red: #f87171; --yellow: #fbbf24;
+  --blue: #60a5fa; --orange: #fb923c; --pink: #f472b6;
+}
+body { background:var(--bg); color:var(--text); font-family:'PingFang SC','Microsoft YaHei',monospace; height:100vh; overflow:hidden; }
+
+/* ── Layout ── */
+#app { display:grid; grid-template-columns:360px 1fr 440px; grid-template-rows:46px 1fr; height:100vh; }
+#header { grid-column:1/-1; background:var(--surface); border-bottom:1px solid var(--border);
+          display:flex; align-items:center; padding:0 18px; gap:12px; }
+#header h1 { font-size:15px; font-weight:700; letter-spacing:.5px; }
+.badge { padding:2px 9px; border-radius:10px; font-size:10px; font-weight:700; letter-spacing:.3px; }
+.b-blue { background:#1e3a8a55; color:var(--blue); border:1px solid #1e3a8a; }
+.b-green { background:#14532d55; color:var(--green); border:1px solid #14532d; }
+.b-purple { background:#4c1d9555; color:var(--accent); border:1px solid #4c1d95; }
+#turn-badge { margin-left:auto; }
+#status-dot { width:8px; height:8px; border-radius:50%; background:var(--green); flex-shrink:0; }
+#status-dot.thinking { background:var(--yellow); animation:blink 0.8s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.2} }
+
+/* ── Chat ── */
+#chat-panel { background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; }
+.panel-header { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+.panel-title { font-size:12px; color:var(--text2); font-weight:600; letter-spacing:.5px; text-transform:uppercase; }
+#reset-btn { background:none; border:1px solid var(--border); color:var(--text2); padding:3px 10px; border-radius:5px; cursor:pointer; font-size:11px; transition:all .2s; }
+#reset-btn:hover { border-color:var(--red); color:var(--red); }
+#messages { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
+.msg { max-width:88%; display:flex; flex-direction:column; gap:3px; }
+.msg.user { align-self:flex-end; align-items:flex-end; }
+.msg.assistant { align-self:flex-start; align-items:flex-start; }
+.msg-bubble { padding:9px 13px; border-radius:14px; font-size:13px; line-height:1.65; }
+.msg.user .msg-bubble { background:var(--accent); color:#fff; border-bottom-right-radius:3px; }
+.msg.assistant .msg-bubble { background:var(--surface2); color:var(--text); border-bottom-left-radius:3px; border:1px solid var(--border); }
+.msg-meta { font-size:10px; color:var(--text3); }
+.typing { display:flex; gap:4px; padding:9px 13px; }
+.typing span { width:5px; height:5px; border-radius:50%; background:var(--text2); animation:tdot .8s infinite; }
+.typing span:nth-child(2){animation-delay:.15s;}.typing span:nth-child(3){animation-delay:.3s;}
+@keyframes tdot{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-5px)}}
+#input-area { padding:10px 14px; border-top:1px solid var(--border); display:flex; gap:8px; }
+#msg-input { flex:1; background:var(--surface2); border:1px solid var(--border); border-radius:8px;
+             padding:9px 12px; color:var(--text); font-size:13px; resize:none; height:56px; outline:none;
+             transition:border-color .2s; font-family:inherit; }
+#msg-input:focus { border-color:var(--accent); }
+#send-btn { background:var(--accent); border:none; color:#fff; padding:0 16px; border-radius:8px;
+            cursor:pointer; font-size:13px; font-weight:700; transition:background .2s; }
+#send-btn:hover { background:#6355e0; }
+#send-btn:disabled { background:var(--border); cursor:not-allowed; }
+
+/* ── Graph ── */
+#graph-panel { display:flex; flex-direction:column; overflow:hidden; }
+#graph-toolbar { background:var(--surface); border-bottom:1px solid var(--border); padding:7px 14px;
+                 display:flex; align-items:center; gap:8px; }
+#graph-stats { margin-left:auto; display:flex; gap:6px; }
+.stat-chip { background:var(--surface2); border:1px solid var(--border); border-radius:6px;
+             padding:2px 7px; font-size:10px; color:var(--text2); }
+#graph-container { flex:1; background:var(--bg); position:relative; min-height:0; }
+#graph-vis { width:100%; height:100%; min-height:400px; }
+.legend { position:absolute; bottom:8px; left:8px; background:rgba(26,29,39,.92);
+          border:1px solid var(--border); border-radius:7px; padding:7px 10px; }
+.legend-item { display:flex; align-items:center; gap:5px; font-size:10px; color:var(--text2); margin:2px 0; }
+.ldot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+
+/* ── Debug panel ── */
+#debug-panel { background:var(--surface); border-left:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; }
+#debug-tabs { display:flex; border-bottom:1px solid var(--border); overflow-x:auto; flex-shrink:0; }
+.tab-btn { white-space:nowrap; padding:9px 10px; background:none; border:none; color:var(--text2);
+           font-size:11px; cursor:pointer; transition:all .2s; border-bottom:2px solid transparent;
+           font-family:inherit; font-weight:600; letter-spacing:.3px; }
+.tab-btn.active { color:var(--accent); border-bottom-color:var(--accent); }
+.tab-btn:hover:not(.active) { color:var(--text); }
+#debug-content { flex:1; overflow-y:auto; padding:10px; }
+.tab-panel { display:none; }
+.tab-panel.active { display:block; }
+
+/* ── Node card ── */
+.nc { background:var(--surface2); border:1px solid var(--border); border-radius:9px; margin-bottom:9px; overflow:hidden; }
+.nc-head { padding:9px 11px; display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none;
+           transition:background .15s; }
+.nc-head:hover { background:var(--surface3); }
+.nc-icon { font-size:11px; font-weight:800; width:22px; height:22px; border-radius:5px;
+           display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.nc-title { font-size:12px; font-weight:700; color:var(--text); }
+.nc-sum { font-size:11px; color:var(--text2); margin-left:auto; text-align:right; max-width:55%; line-height:1.3; }
+.nc-chev { font-size:10px; color:var(--text3); transition:transform .2s; flex-shrink:0; }
+.nc-chev.open { transform:rotate(90deg); }
+.nc-body { display:none; border-top:1px solid var(--border); }
+.nc-body.open { display:block; }
+
+/* ── Prompt sub-tabs ── */
+.prompt-tabs { display:flex; border-bottom:1px solid var(--border); background:var(--bg); }
+.pt-btn { flex:1; padding:6px 4px; background:none; border:none; color:var(--text3); font-size:10px;
+          cursor:pointer; font-weight:600; border-bottom:2px solid transparent; transition:all .15s;
+          font-family:inherit; letter-spacing:.3px; }
+.pt-btn.active { color:var(--accent); border-bottom-color:var(--accent); }
+.pt-body { display:none; padding:8px 10px; }
+.pt-body.active { display:block; }
+
+/* ── Code / text display ── */
+.code-block { background:var(--bg); border:1px solid var(--border); border-radius:6px; position:relative; }
+.code-header { display:flex; align-items:center; justify-content:space-between; padding:5px 8px;
+               border-bottom:1px solid var(--border); }
+.code-lang { font-size:10px; color:var(--text3); font-weight:600; letter-spacing:.5px; }
+.copy-btn { background:none; border:1px solid var(--border); color:var(--text2); padding:2px 7px;
+            border-radius:4px; cursor:pointer; font-size:10px; transition:all .15s; font-family:inherit; }
+.copy-btn:hover { border-color:var(--accent); color:var(--accent); }
+.copy-btn.copied { border-color:var(--green); color:var(--green); }
+.code-content { padding:8px 10px; font-size:11px; line-height:1.6; color:var(--text2); white-space:pre-wrap;
+                word-break:break-word; max-height:340px; overflow-y:auto; font-family:'Consolas','Courier New',monospace; }
+.code-content.tall { max-height:520px; }
+
+/* ── JSON viewer ── */
+.json-key { color:var(--blue); }
+.json-str { color:var(--green); }
+.json-num { color:var(--orange); }
+.json-bool { color:var(--pink); }
+.json-null { color:var(--text3); }
+
+/* ── Section label ── */
+.sec-label { font-size:10px; color:var(--accent); font-weight:700; letter-spacing:.6px; text-transform:uppercase; margin:8px 0 4px; }
+
+/* ── Inline badge ── */
+.ib { display:inline-block; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; margin:1px; }
+.ib-yes { background:#14532d55; color:var(--green); border:1px solid #14532d; }
+.ib-no  { background:#7f1d1d55; color:var(--red); border:1px solid #7f1d1d; }
+.ib-info { background:#1e3a8a55; color:var(--blue); border:1px solid #1e3a8a; }
+.ib-warn { background:#78350f55; color:var(--yellow); border:1px solid #78350f; }
+
+/* ── Pattern card ── */
+.pc { background:var(--surface2); border-left:3px solid var(--yellow); border-radius:6px; padding:9px 11px; margin-bottom:7px; }
+.pc-type { font-size:11px; font-weight:800; color:var(--yellow); margin-bottom:3px; letter-spacing:.3px; }
+.pc-desc { font-size:12px; color:var(--text); margin-bottom:3px; }
+.pc-note { font-size:11px; color:var(--text2); font-style:italic; }
+.cbar { height:3px; background:var(--border); border-radius:2px; margin-top:5px; }
+.cfill { height:100%; border-radius:2px; background:var(--yellow); }
+
+/* ── Formulation ── */
+.form-box { background:var(--surface2); border:1px solid var(--border); border-radius:9px;
+            padding:13px; font-size:13px; color:var(--text); line-height:1.75; }
+
+/* ── WM grid ── */
+.wm-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+.wm-item { background:var(--surface2); border:1px solid var(--border); border-radius:7px; padding:9px; }
+.wm-lbl { font-size:10px; color:var(--text2); margin-bottom:3px; letter-spacing:.3px; }
+.wm-val { font-size:13px; font-weight:700; color:var(--text); }
+.pbar { height:3px; background:var(--border); border-radius:2px; margin-top:5px; }
+.pfill { height:100%; border-radius:2px; transition:width .5s; }
+
+/* ── Graph nodes table ── */
+.ntable { width:100%; border-collapse:collapse; font-size:11px; }
+.ntable th { padding:4px 6px; text-align:left; color:var(--text3); font-weight:600; border-bottom:1px solid var(--border); }
+.ntable td { padding:4px 6px; color:var(--text2); border-bottom:1px solid var(--border); vertical-align:top; }
+.ntable tr:last-child td { border-bottom:none; }
+.nt { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width:4px; height:4px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+/* ── Tooltip ── */
+#tooltip { position:fixed; background:var(--surface); border:1px solid var(--border); border-radius:7px;
+           padding:9px 12px; font-size:11px; color:var(--text); max-width:240px; pointer-events:none;
+           display:none; z-index:999; line-height:1.6; }
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- Header -->
+<div id="header">
+  <div id="status-dot"></div>
+  <h1>情感反映系统</h1>
+  <span class="badge b-blue">SEAO图谱</span>
+  <span class="badge b-green">LangGraph · 5节点</span>
+  <span class="badge b-purple">DeepSeek</span>
+  <span class="badge b-blue" id="turn-badge">第 0 轮</span>
+</div>
+
+<!-- Chat -->
+<div id="chat-panel">
+  <div class="panel-header">
+    <span class="panel-title">咨询对话</span>
+    <button id="reset-btn">重置</button>
+  </div>
+  <div id="messages">
+    <div class="msg assistant">
+      <div class="msg-bubble">您好，我在。请告诉我，最近有什么困扰着您？</div>
+      <span class="msg-meta">咨询师</span>
+    </div>
+  </div>
+  <div id="input-area">
+    <textarea id="msg-input" placeholder="输入内容… Enter发送，Shift+Enter换行"></textarea>
+    <button id="send-btn">发送</button>
+  </div>
+</div>
+
+<!-- Graph -->
+<div id="graph-panel">
+  <div id="graph-toolbar">
+    <span class="panel-title">SEAO 因果图谱</span>
+    <div id="graph-stats">
+      <span class="stat-chip" id="sn">节点:0</span>
+      <span class="stat-chip" id="se">边:0</span>
+      <span class="stat-chip" id="sp">模式:0</span>
+    </div>
+  </div>
+  <div id="graph-container">
+    <div id="graph-vis"></div>
+    <div class="legend">
+      <div class="legend-item"><div class="ldot" style="background:#4A90E2"></div>S 刺激</div>
+      <div class="legend-item"><div class="ldot" style="background:#E74C3C"></div>E 情绪</div>
+      <div class="legend-item"><div class="ldot" style="background:#27AE60"></div>A 行为</div>
+      <div class="legend-item"><div class="ldot" style="background:#F39C12"></div>O 后果</div>
+      <div class="legend-item"><div class="ldot" style="background:#9B59B6"></div>IO 内部客体</div>
+      <div class="legend-item"><div class="ldot" style="background:#F1C40F"></div>SCH 图式</div>
+      <div class="legend-item"><div class="ldot" style="background:#95A5A6"></div>HIS 历史</div>
+    </div>
+  </div>
+</div>
+
+<!-- Debug Panel -->
+<div id="debug-panel">
+  <div id="debug-tabs">
+    <button class="tab-btn active" data-tab="pipeline">流水线</button>
+    <button class="tab-btn" data-tab="graph-detail">图谱详情</button>
+    <button class="tab-btn" data-tab="patterns">模式</button>
+    <button class="tab-btn" data-tab="formulation">案例</button>
+    <button class="tab-btn" data-tab="status">状态</button>
+  </div>
+  <div id="debug-content">
+
+    <div id="tab-pipeline" class="tab-panel active">
+      <p id="pipeline-empty" style="color:var(--text3);font-size:12px;text-align:center;margin-top:50px">发送消息后，每个LLM节点的完整提示词和输出将在此显示</p>
+    </div>
+
+    <div id="tab-graph-detail" class="tab-panel">
+      <p id="graph-detail-empty" style="color:var(--text3);font-size:12px;text-align:center;margin-top:50px">图谱更新后，所有节点和边的详情将在此显示</p>
+    </div>
+
+    <div id="tab-patterns" class="tab-panel">
+      <p id="patterns-empty" style="color:var(--text3);font-size:12px;text-align:center;margin-top:50px">对话开始后，识别到的心理动力学模式将在此显示</p>
+    </div>
+
+    <div id="tab-formulation" class="tab-panel">
+      <p style="color:var(--text3);font-size:12px;text-align:center;margin-top:50px" id="cf-empty">每5轮更新案例概念化文档</p>
+    </div>
+
+    <div id="tab-status" class="tab-panel">
+      <div class="wm-grid">
+        <div class="wm-item"><div class="wm-lbl">情绪容纳</div><div class="wm-val" id="wm-win">—</div></div>
+        <div class="wm-item"><div class="wm-lbl">当前目标</div><div class="wm-val" id="wm-goal" style="font-size:11px">—</div></div>
+        <div class="wm-item">
+          <div class="wm-lbl">防御水平</div><div class="wm-val" id="wm-def">—</div>
+          <div class="pbar"><div class="pfill" id="wm-def-b" style="width:0%;background:var(--red)"></div></div>
+        </div>
+        <div class="wm-item">
+          <div class="wm-lbl">开放度</div><div class="wm-val" id="wm-rec">—</div>
+          <div class="pbar"><div class="pfill" id="wm-rec-b" style="width:0%;background:var(--green)"></div></div>
+        </div>
+        <div class="wm-item" style="grid-column:1/-1"><div class="wm-lbl">本轮技术</div><div class="wm-val" id="wm-tech" style="font-size:11px">—</div></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</div><!-- #app -->
+
+<div id="tooltip"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// Config & State
+// ═══════════════════════════════════════════════════════
+const SID = 'sess_' + Math.random().toString(36).slice(2,8);
+const WS_URL = `ws://${location.host}/ws/${SID}`;
+
+let ws = null, busy = false;
+let network = null, nodesDS = null, edgesDS = null;
+
+const NODE_COLORS = {S:'#4A90E2',E:'#E74C3C',A:'#27AE60',O:'#F39C12',IO:'#9B59B6',SCH:'#F1C40F',HIS:'#95A5A6'};
+
+// ═══════════════════════════════════════════════════════
+// WebSocket
+// ═══════════════════════════════════════════════════════
+function connectWS() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {};
+  ws.onmessage = e => handleMsg(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connectWS, 2000);
+  ws.onerror = () => {};
+}
+function send(obj) { if (ws && ws.readyState===1) ws.send(JSON.stringify(obj)); }
+
+function handleMsg(m) {
+  if (m.type === 'processing_start') {
+    setBusy(true); showTyping();
+  } else if (m.type === 'turn_complete') {
+    setBusy(false); removeTyping();
+    appendMsg('assistant', m.response, `第${m.turn}轮 · ${m.working_memory?.last_technique||''}`);
+    buildPipelineTab(m.debug_log);
+    updateGraphVis(m.graph);
+    updateGraphStats(m.graph_stats);
+    buildGraphDetailTab(m.debug_log);
+    buildPatternsTab(m.debug_log);
+    buildFormulationTab(m.case_formulation);
+    updateWM(m.working_memory);
+    document.getElementById('turn-badge').textContent = `第 ${m.turn} 轮`;
+  } else if (m.type === 'reset_complete') {
+    document.getElementById('messages').innerHTML =
+      `<div class="msg assistant"><div class="msg-bubble">您好，我在。请告诉我，最近有什么困扰着您？</div><span class="msg-meta">咨询师</span></div>`;
+    clearGraph();
+    document.getElementById('turn-badge').textContent = '第 0 轮';
+    ['pipeline','graph-detail','patterns'].forEach(t => {
+      const el = document.getElementById('tab-'+t);
+      if (el) el.innerHTML = '<p style="color:var(--text3);font-size:12px;text-align:center;margin-top:50px">已重置</p>';
+    });
+  } else if (m.type === 'error') {
+    setBusy(false); removeTyping();
+    appendMsg('assistant', `⚠️ 错误：${m.message}`, '系统');
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// Chat
+// ═══════════════════════════════════════════════════════
+function appendMsg(role, text, meta) {
+  const c = document.getElementById('messages');
+  const d = document.createElement('div');
+  d.className = 'msg '+role;
+  d.innerHTML = `<div class="msg-bubble">${esc(text)}</div>${meta?`<span class="msg-meta">${esc(meta)}</span>`:''}`;
+  c.appendChild(d); c.scrollTop=c.scrollHeight;
+}
+function showTyping() {
+  const c = document.getElementById('messages');
+  const d = document.createElement('div');
+  d.id='typing'; d.className='msg assistant';
+  d.innerHTML='<div class="msg-bubble typing"><span></span><span></span><span></span></div>';
+  c.appendChild(d); c.scrollTop=c.scrollHeight;
+}
+function removeTyping() { const el=document.getElementById('typing'); if(el) el.remove(); }
+function setBusy(v) {
+  busy=v;
+  document.getElementById('status-dot').className = v?'thinking':'';
+  document.getElementById('send-btn').disabled = v;
+}
+function doSend() {
+  if (busy) return;
+  const inp = document.getElementById('msg-input');
+  const txt = inp.value.trim(); if (!txt) return;
+  appendMsg('user', txt, '来访者');
+  inp.value='';
+  send({type:'chat', content:txt});
+}
+
+// ═══════════════════════════════════════════════════════
+// Graph visualisation
+// ═══════════════════════════════════════════════════════
+function initGraph() {
+  const container = document.getElementById('graph-vis');
+  nodesDS = new vis.DataSet();
+  edgesDS = new vis.DataSet();
+  network = new vis.Network(container, {nodes:nodesDS, edges:edgesDS}, {
+    nodes:{ font:{color:'#e2e8f0',size:11,face:'PingFang SC,sans-serif'}, borderWidth:1.5, shadow:{enabled:true,size:6,color:'rgba(0,0,0,.5)'} },
+    edges:{ font:{color:'#6b7280',size:9,face:'PingFang SC,sans-serif',strokeWidth:0}, smooth:{type:'curvedCW',roundness:.2}, length:190 },
+    physics:{ stabilization:{iterations:80}, barnesHut:{gravitationalConstant:-4500,springLength:180,springConstant:.04} },
+    interaction:{ hover:true, tooltipDelay:80 },
+  });
+  const tt = document.getElementById('tooltip');
+  network.on('hoverNode', p => {
+    const n=nodesDS.get(p.node); if(!n) return;
+    tt.innerHTML = `<strong style="color:${NODE_COLORS[n.node_type]||'#ccc'}">[${n.node_type||''}]</strong> ${esc(n.title||n.label||'')}`;
+    tt.style.display='block';
+  });
+  network.on('blurNode', ()=>{ tt.style.display='none'; });
+  document.addEventListener('mousemove', e => { tt.style.left=(e.clientX+14)+'px'; tt.style.top=(e.clientY-8)+'px'; });
+}
+function updateGraphVis(d) {
+  if (!d || !network) return;
+  const ids = new Set(d.nodes.map(n=>n.id));
+  const eids = new Set(d.edges.map(e=>e.id));
+  nodesDS.getIds().forEach(id=>{ if(!ids.has(id)) nodesDS.remove(id); });
+  edgesDS.getIds().forEach(id=>{ if(!eids.has(id)) edgesDS.remove(id); });
+  d.nodes.forEach(n=>{ nodesDS.get(n.id) ? nodesDS.update(n) : nodesDS.add(n); });
+  d.edges.forEach(e=>{ edgesDS.get(e.id) ? edgesDS.update(e) : edgesDS.add(e); });
+  network.redraw();
+  network.fit({ animation:{ duration:600, easingFunction:'easeInOutQuad' } });
+}
+function clearGraph() { if(nodesDS) nodesDS.clear(); if(edgesDS) edgesDS.clear(); updateGraphStats({nodes:0,edges:0,patterns:0}); }
+function updateGraphStats(s) {
+  if (!s) return;
+  document.getElementById('sn').textContent = `节点:${s.nodes||0}`;
+  document.getElementById('se').textContent = `边:${s.edges||0}`;
+  document.getElementById('sp').textContent = `模式:${s.patterns||0}`;
+}
+
+// ═══════════════════════════════════════════════════════
+// Pipeline Tab — full prompts & outputs
+// ═══════════════════════════════════════════════════════
+const NC_COLORS = {
+  '① SEAO提取':'#4A90E2','② 图谱更新':'#27AE60',
+  '③ 模式识别':'#F39C12','④ 干预规划':'#9B59B6','⑤ 回应生成':'#E74C3C'
+};
+
+function buildPipelineTab(log) {
+  const c = document.getElementById('tab-pipeline');
+  c.innerHTML = '';
+  const empty = document.getElementById('pipeline-empty');
+  if (empty) empty.remove();
+
+  log.forEach(entry => {
+    const color = NC_COLORS[entry.node_name] || '#7c6af7';
+    const card = document.createElement('div');
+    card.className = 'nc';
+
+    // Build sub-tab content
+    const hasPr = !!entry.llm_system || !!entry.llm_user;
+    const hasOut = !!entry.llm_output;
+    const hasExtra = entry.extra && Object.keys(entry.extra).length > 0;
+
+    let innerHtml = '';
+
+    // ── Sub-tabs bar ──
+    const tabs = [];
+    if (hasPr) tabs.push({id:'sys',label:'System Prompt'},{id:'user',label:'User Prompt'});
+    if (hasOut) tabs.push({id:'out',label:'LLM 输出'});
+    if (hasExtra) tabs.push({id:'extra',label:'解析结果'});
+
+    // Node 2 has no prompts — only extra
+    if (!hasPr && !hasOut) tabs.unshift({id:'extra',label:'图谱状态'});
+
+    const tabsHtml = tabs.map((t,i)=>`<button class="pt-btn${i===0?' active':''}" data-ptab="${t.id}" onclick="switchPT(this)">${t.label}</button>`).join('');
+
+    let bodiesHtml = '';
+
+    // System prompt
+    if (entry.llm_system) {
+      bodiesHtml += `<div class="pt-body${tabs[0].id==='sys'?' active':''}" data-pbody="sys">
+        ${codeBlock('SYSTEM PROMPT', entry.llm_system)}
+      </div>`;
+    }
+
+    // User prompt
+    if (entry.llm_user) {
+      bodiesHtml += `<div class="pt-body${(tabs[0].id==='user'||(!entry.llm_system&&tabs[0].id==='user'))?' active':''}" data-pbody="user">
+        ${codeBlock('USER PROMPT', entry.llm_user)}
+      </div>`;
+    }
+
+    // LLM output
+    if (entry.llm_output) {
+      const isActive = !entry.llm_system && !entry.llm_user;
+      bodiesHtml += `<div class="pt-body${isActive?' active':''}" data-pbody="out">
+        ${codeBlock('LLM 原始输出', entry.llm_output)}
+      </div>`;
+    }
+
+    // Extra parsed
+    if (hasExtra) {
+      const isActive = !hasPr && !hasOut;
+      bodiesHtml += `<div class="pt-body${isActive?' active':''}" data-pbody="extra">
+        ${buildExtraSection(entry)}
+      </div>`;
+    }
+
+    card.innerHTML = `
+      <div class="nc-head" onclick="toggleNC(this)">
+        <div class="nc-icon" style="background:${color}22;color:${color};border:1px solid ${color}44">${entry.node_name.slice(0,1)}</div>
+        <span class="nc-title" style="color:${color}">${esc(entry.node_name)}</span>
+        <span class="nc-sum">${esc(entry.summary)}</span>
+        <span class="nc-chev">▶</span>
+      </div>
+      <div class="nc-body">
+        <div class="prompt-tabs">${tabsHtml}</div>
+        ${bodiesHtml}
+      </div>`;
+    c.appendChild(card);
+  });
+}
+
+function switchPT(btn) {
+  const nc = btn.closest('.nc-body');
+  nc.querySelectorAll('.pt-btn').forEach(b => b.classList.remove('active'));
+  nc.querySelectorAll('.pt-body').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  nc.querySelector(`[data-pbody="${btn.dataset.ptab}"]`)?.classList.add('active');
+}
+
+function buildExtraSection(entry) {
+  const name = entry.node_name;
+  const e = entry.extra || {};
+  let html = '';
+
+  if (name === '① SEAO提取') {
+    html += kv('本轮摘要', e.turn_summary || '—');
+    if (e.parsed_json) {
+      const nCount = (e.parsed_json.new_nodes||[]).length;
+      const edCount = (e.parsed_json.new_edges||[]).length;
+      html += kv('提取节点数', String(nCount));
+      html += kv('提取边数', String(edCount));
+      if (nCount > 0) html += `<div class="sec-label">提取的节点</div>${codeBlock('JSON', JSON.stringify(e.parsed_json.new_nodes, null, 2))}`;
+      if (edCount > 0) html += `<div class="sec-label">提取的边</div>${codeBlock('JSON', JSON.stringify(e.parsed_json.new_edges, null, 2))}`;
+      if ((e.parsed_json.narrative_gaps||[]).length > 0)
+        html += `<div class="sec-label">叙述空白</div>${codeBlock('JSON', JSON.stringify(e.parsed_json.narrative_gaps, null, 2))}`;
+    }
+
+  } else if (name === '② 图谱更新') {
+    html += kv('总节点', String(e.total_nodes||0));
+    html += kv('总边', String(e.total_edges||0));
+    if ((e.algo_patterns||[]).length > 0) {
+      html += `<div class="sec-label">算法检测到的模式</div>`;
+      e.algo_patterns.forEach(p => {
+        html += `<div class="pc" style="border-color:var(--yellow)"><div class="pc-type">${esc(p.type)}</div><div class="pc-desc">${esc(p.desc)}</div><div class="pc-note">${esc(p.note)}</div></div>`;
+      });
+    }
+    if ((e.all_nodes||[]).length > 0) {
+      html += `<div class="sec-label">全部节点 (${e.all_nodes.length})</div>`;
+      html += `<table class="ntable"><thead><tr><th>类型</th><th>ID</th><th>描述</th><th>置信度</th></tr></thead><tbody>`;
+      e.all_nodes.forEach(n => {
+        const c = NODE_COLORS[n.type]||'#ccc';
+        html += `<tr><td><span class="nt" style="background:${c}"></span>${n.type}</td><td style="color:var(--text3);font-size:10px">${n.id}</td><td>${esc(n.desc)}</td><td>${(n.conf||0).toFixed(2)}</td></tr>`;
+      });
+      html += `</tbody></table>`;
+    }
+    if ((e.all_edges||[]).length > 0) {
+      html += `<div class="sec-label" style="margin-top:8px">全部边 (${e.all_edges.length})</div>`;
+      html += `<table class="ntable"><thead><tr><th>类型</th><th>源</th><th>目标</th><th>置信</th></tr></thead><tbody>`;
+      e.all_edges.forEach(edge => {
+        html += `<tr><td style="font-size:10px;color:var(--blue)">${esc(edge.type)}</td><td style="color:var(--text3);font-size:10px">${edge.src}</td><td style="color:var(--text3);font-size:10px">${edge.tgt}</td><td>${(edge.conf||0).toFixed(2)}</td></tr>`;
+      });
+      html += `</tbody></table>`;
+    }
+
+  } else if (name === '③ 模式识别') {
+    html += kv('核心脆弱点', e.core_vulnerability||'—');
+    html += kv('整体概念化', e.overall_formulation||'—');
+    if ((e.key_gaps||[]).length > 0) html += kv('关键空白', e.key_gaps.join('；'));
+    if ((e.patterns||[]).length > 0) {
+      html += `<div class="sec-label">识别的模式 (${e.patterns.length})</div>`;
+      e.patterns.forEach(p => {
+        html += `<div class="pc">
+          <div class="pc-type">${esc(p.pattern_type||'')} <span style="color:var(--text3);font-weight:400">p=${(p.priority||0.5).toFixed(1)}</span></div>
+          <div class="pc-desc">${esc(p.description||'')}</div>
+          <div class="pc-note">${esc(p.clinical_note||'')}</div>
+          <div class="cbar"><div class="cfill" style="width:${((p.confidence||0.7)*100).toFixed(0)}%"></div></div>
+        </div>`;
+      });
+    }
+
+  } else if (name === '④ 干预规划') {
+    const yes = e.should_do_emotion_reflection;
+    html += `<div style="margin-bottom:8px"><span class="ib ${yes?'ib-yes':'ib-no'}">${yes?'✓ 执行情感反映':'✗ 不执行情感反映'}</span></div>`;
+    html += kv('理由', e.reason||'—');
+    html += kv('目标类型', e.goal_type||'—');
+    html += kv('目标描述', e.goal_description||'—');
+    html += kv('技术', e.technique||'—');
+    html += kv('深度', e.depth_level||'—');
+    html += kv('确定性', e.certainty||'—');
+    html += kv('预估轮次', String(e.estimated_turns||'—'));
+    html += kv('来访者状态', e.client_receptivity_assessment||'—');
+    if ((e.target_node_ids||[]).length > 0) html += kv('目标节点', e.target_node_ids.join(', '));
+
+  } else if (name === '⑤ 回应生成') {
+    if (e.cf_prompt) {
+      html += `<div class="sec-label">案例概念化更新（Case Formulation）</div>`;
+      html += `<div class="sec-label" style="color:var(--text3)">System Prompt</div>`;
+      html += codeBlock('SYSTEM', e.cf_system||'');
+      html += `<div class="sec-label" style="color:var(--text3)">User Prompt</div>`;
+      html += codeBlock('PROMPT', e.cf_prompt);
+      html += `<div class="sec-label" style="color:var(--text3)">LLM 输出</div>`;
+      html += codeBlock('OUTPUT', e.cf_output||'');
+    } else {
+      html += kv('案例概念化', '本轮未更新（每5轮更新一次）');
+    }
+  }
+
+  return html || '<span style="color:var(--text3);font-size:11px">无额外信息</span>';
+}
+
+function codeBlock(lang, content) {
+  const uid = 'cb_' + Math.random().toString(36).slice(2,8);
+  return `<div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">${esc(lang)}</span>
+      <button class="copy-btn" onclick="copyCode('${uid}',this)">复制</button>
+    </div>
+    <div class="code-content tall" id="${uid}">${esc(content)}</div>
+  </div>`;
+}
+
+function kv(label, value) {
+  return `<div style="margin-bottom:6px"><div class="sec-label">${esc(label)}</div>
+    <div style="font-size:12px;color:var(--text2);background:var(--bg);border-radius:5px;padding:5px 8px;line-height:1.5">${esc(value)}</div></div>`;
+}
+
+function copyCode(id, btn) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  navigator.clipboard.writeText(el.innerText).then(() => {
+    btn.textContent = '✓ 已复制'; btn.classList.add('copied');
+    setTimeout(() => { btn.textContent='复制'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+// Graph Detail Tab
+// ═══════════════════════════════════════════════════════
+function buildGraphDetailTab(log) {
+  const entry = log.find(e => e.node_name === '② 图谱更新');
+  if (!entry) return;
+  const c = document.getElementById('tab-graph-detail');
+  c.innerHTML = buildExtraSection(entry);
+}
+
+// ═══════════════════════════════════════════════════════
+// Patterns Tab
+// ═══════════════════════════════════════════════════════
+function buildPatternsTab(log) {
+  const entry = log.find(e => e.node_name === '③ 模式识别');
+  const c = document.getElementById('tab-patterns');
+  if (!entry || !(entry.extra?.patterns?.length)) {
+    c.innerHTML = '<p style="color:var(--text3);font-size:12px;text-align:center;margin-top:50px">暂未识别到模式</p>';
+    return;
+  }
+  c.innerHTML = '';
+  const e = entry.extra;
+  if (e.core_vulnerability) {
+    c.innerHTML += `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:7px;padding:10px;margin-bottom:10px">
+      <div class="sec-label">核心脆弱点</div>
+      <div style="font-size:13px;color:var(--text)">${esc(e.core_vulnerability)}</div>
+    </div>`;
+  }
+  e.patterns.forEach(p => {
+    c.innerHTML += `<div class="pc">
+      <div class="pc-type">${esc(p.pattern_type||'')} <span style="font-weight:400;color:var(--text3)">优先级 ${(p.priority||0.5).toFixed(1)}</span></div>
+      <div class="pc-desc">${esc(p.description||'')}</div>
+      <div class="pc-note">${esc(p.clinical_note||'')}</div>
+      <div class="cbar"><div class="cfill" style="width:${((p.confidence||0.7)*100).toFixed(0)}%"></div></div>
+    </div>`;
+  });
+  if (e.key_gaps?.length) {
+    c.innerHTML += `<div class="sec-label" style="margin-top:10px">叙述空白</div>`;
+    e.key_gaps.forEach(g => {
+      c.innerHTML += `<div style="font-size:12px;color:var(--text2);background:var(--bg);border-radius:5px;padding:6px 8px;margin-bottom:5px">⬜ ${esc(g)}</div>`;
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// Formulation Tab
+// ═══════════════════════════════════════════════════════
+function buildFormulationTab(text) {
+  if (!text) return;
+  const c = document.getElementById('tab-formulation');
+  c.innerHTML = `<div class="sec-label">案例概念化</div><div class="form-box">${esc(text)}</div>`;
+}
+
+// ═══════════════════════════════════════════════════════
+// Status Tab
+// ═══════════════════════════════════════════════════════
+function updateWM(wm) {
+  if (!wm) return;
+  const wins = {within:'✅ 容纳窗口内', hyper:'⚠️ 过激活', hypo:'⚠️ 低激活'};
+  document.getElementById('wm-win').textContent = wins[wm.window_of_tolerance] || wm.window_of_tolerance;
+  document.getElementById('wm-def').textContent = ((wm.defensive_level||0)*100).toFixed(0)+'%';
+  document.getElementById('wm-def-b').style.width = ((wm.defensive_level||0)*100)+'%';
+  document.getElementById('wm-rec').textContent = ((wm.client_receptivity||0)*100).toFixed(0)+'%';
+  document.getElementById('wm-rec-b').style.width = ((wm.client_receptivity||0)*100)+'%';
+  document.getElementById('wm-goal').textContent = wm.current_goal || '无';
+  document.getElementById('wm-tech').textContent = wm.last_technique || '—';
+}
+
+// ═══════════════════════════════════════════════════════
+// Helpers
+// ═══════════════════════════════════════════════════════
+function toggleNC(head) {
+  const body = head.nextElementSibling;
+  const chev = head.querySelector('.nc-chev');
+  body.classList.toggle('open');
+  chev.classList.toggle('open');
+}
+function esc(s) {
+  if (s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ═══════════════════════════════════════════════════════
+// Event listeners
+// ═══════════════════════════════════════════════════════
+document.getElementById('send-btn').addEventListener('click', doSend);
+document.getElementById('msg-input').addEventListener('keydown', e => {
+  if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); doSend(); }
+});
+document.getElementById('reset-btn').addEventListener('click', () => {
+  if (confirm('确认重置会话？所有数据将被清除。')) send({type:'reset'});
+});
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+  });
+});
+
+// ═══════════════════════════════════════════════════════
+// Init
+// ═══════════════════════════════════════════════════════
+// Defer initGraph so the flex layout has painted and the
+// container has a real size before vis-network measures it.
+window.addEventListener('load', () => {
+  initGraph();
+  connectWS();
+});
+</script>
+</body>
+</html>

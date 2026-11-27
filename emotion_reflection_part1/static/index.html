@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>情感反映 v2 提取测试台</title>
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:#0f1117; --surface:#1a1d27; --surface2:#22263a; --surface3:#2a2f45;
+  --border:#2e3250; --text:#e2e8f0; --text2:#8892b0; --text3:#4a5568;
+  --accent:#7c6af7; --green:#4ade80; --red:#f87171; --yellow:#fbbf24;
+  --blue:#60a5fa; --orange:#fb923c; --pink:#f472b6;
+}
+body { background:var(--bg); color:var(--text); font-family:'PingFang SC','Microsoft YaHei',monospace; height:100vh; overflow:hidden; font-size:13px; }
+
+/* ── Layout ── */
+#app { display:grid; grid-template-columns:340px 1fr 460px; grid-template-rows:46px 36px 1fr; height:100vh; }
+#header { grid-column:1/-1; background:var(--surface); border-bottom:1px solid var(--border);
+          display:flex; align-items:center; padding:0 16px; gap:10px; }
+#header h1 { font-size:14px; font-weight:700; letter-spacing:.3px; }
+.badge { padding:2px 8px; border-radius:10px; font-size:10px; font-weight:700; letter-spacing:.3px; }
+.b-blue { background:#1e3a8a55; color:var(--blue); border:1px solid #1e3a8a; }
+.b-green { background:#14532d55; color:var(--green); border:1px solid #14532d; }
+.b-purple { background:#4c1d9555; color:var(--accent); border:1px solid #4c1d95; }
+#status { margin-left:auto; font-size:11px; color:var(--text2); }
+
+/* ── Controls bar ── */
+#controls { grid-column:1/-1; background:var(--surface); border-bottom:1px solid var(--border);
+           display:flex; align-items:center; padding:0 14px; gap:10px; min-height:36px; }
+#controls select, #controls input[type=number] { background:var(--surface2); color:var(--text);
+  border:1px solid var(--border); border-radius:5px; padding:4px 8px; font-size:12px;
+  font-family:inherit; outline:none; }
+#controls button { background:var(--accent); color:#fff; border:none; border-radius:5px;
+  padding:5px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit; }
+#controls button:hover { background:#6355e0; }
+#controls button:disabled { background:var(--border); cursor:not-allowed; }
+#controls button.secondary { background:var(--surface3); color:var(--text2); }
+#controls label { font-size:11px; color:var(--text2); }
+
+/* ── Left column: frames timeline ── */
+#timeline-panel { background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; }
+.panel-header { padding:8px 12px; border-bottom:1px solid var(--border); font-size:11px; color:var(--text2); font-weight:600; letter-spacing:.5px; text-transform:uppercase; display:flex; justify-content:space-between; align-items:center; }
+#frames { flex:1; overflow-y:auto; padding:6px; }
+.frame { border:1px solid var(--border); border-radius:6px; margin-bottom:5px; padding:6px 8px; cursor:pointer; background:var(--surface2); transition:all .15s; }
+.frame:hover { border-color:var(--accent); background:var(--surface3); }
+.frame.active { border-color:var(--accent); background:#7c6af722; }
+.frame-hd { display:flex; justify-content:space-between; align-items:center; font-size:10px; color:var(--text3); margin-bottom:2px; }
+.frame-role { padding:1px 6px; border-radius:3px; font-weight:700; font-size:10px; }
+.frame-role.客户 { background:#1e3a8a55; color:var(--blue); }
+.frame-role.咨询师 { background:#14532d55; color:var(--green); }
+.frame-content { font-size:12px; color:var(--text); line-height:1.4; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.frame-meta { margin-top:3px; display:flex; gap:5px; font-size:10px; color:var(--text3); }
+.frame-badge { padding:1px 5px; border-radius:3px; background:var(--surface3); font-size:9px; }
+.frame-badge.err { background:#7f1d1d55; color:var(--red); }
+.frame-badge.ok { background:#14532d55; color:var(--green); }
+
+/* ── Middle column: graph ── */
+#graph-panel { display:flex; flex-direction:column; overflow:hidden; }
+#graph-toolbar { background:var(--surface); border-bottom:1px solid var(--border); padding:6px 12px; display:flex; align-items:center; gap:10px; }
+#graph-stats { display:flex; gap:5px; margin-left:auto; }
+.stat-chip { background:var(--surface2); border:1px solid var(--border); border-radius:5px; padding:2px 7px; font-size:10px; color:var(--text2); }
+#graph-container { flex:1; background:var(--bg); position:relative; min-height:0; }
+#graph-vis { width:100%; height:100%; min-height:400px; }
+#legend { position:absolute; bottom:8px; left:8px; background:rgba(26,29,39,.92); border:1px solid var(--border); border-radius:6px; padding:7px 9px; font-size:10px; }
+.lg-row { display:flex; flex-wrap:wrap; gap:4px 10px; margin-bottom:3px; }
+.lg-item { display:flex; align-items:center; gap:3px; color:var(--text2); }
+.ldot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.lline { width:18px; height:2px; flex-shrink:0; position:relative; }
+/* 高级边虚线图例：使用 SVG 内嵌以精确还原 vis.js dash pattern */
+.lline.dash-defense    { background:linear-gradient(90deg,#E67E22 70%, transparent 70%) 0/10px 2px repeat-x; background-color:transparent; }
+.lline.dash-relational { background:linear-gradient(90deg,#3498DB 35%, transparent 35%) 0/6px 2px  repeat-x; background-color:transparent; }
+.lline.dash-structural { background:linear-gradient(90deg,#E91E63 56%, transparent 56%, #E91E63 67%, transparent 67%) 0/18px 2px repeat-x; background-color:transparent; }
+.lline.dash-meta       { background:linear-gradient(90deg,#9333EA 50%, transparent 50%) 0/8px 2px repeat-x; background-color:transparent; }
+
+/* ── Right column: detail tabs ── */
+#detail-panel { background:var(--surface); border-left:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; }
+#detail-tabs { display:flex; border-bottom:1px solid var(--border); flex-shrink:0; overflow-x:auto; }
+.tab-btn { padding:8px 10px; background:none; border:none; color:var(--text2); font-size:11px; cursor:pointer; border-bottom:2px solid transparent; font-weight:600; letter-spacing:.3px; font-family:inherit; white-space:nowrap; }
+.tab-btn.active { color:var(--accent); border-bottom-color:var(--accent); }
+.tab-btn:hover:not(.active) { color:var(--text); }
+#detail-body { flex:1; overflow-y:auto; padding:8px 10px; }
+.tab-panel { display:none; }
+.tab-panel.active { display:block; }
+
+.code-block { background:var(--bg); border:1px solid var(--border); border-radius:6px; margin-bottom:8px; }
+.code-header { display:flex; justify-content:space-between; padding:4px 8px; border-bottom:1px solid var(--border); }
+.code-lang { font-size:10px; color:var(--text3); font-weight:600; letter-spacing:.5px; }
+.copy-btn { background:none; border:1px solid var(--border); color:var(--text2); padding:1px 7px; border-radius:3px; cursor:pointer; font-size:10px; font-family:inherit; }
+.copy-btn:hover { border-color:var(--accent); color:var(--accent); }
+.copy-btn.copied { border-color:var(--green); color:var(--green); }
+.code-content { padding:7px 9px; font-size:11px; line-height:1.6; color:var(--text2); white-space:pre-wrap; word-break:break-word; max-height:520px; overflow-y:auto; font-family:'Consolas','Courier New',monospace; }
+
+.sec-label { font-size:10px; color:var(--accent); font-weight:700; letter-spacing:.6px; text-transform:uppercase; margin:10px 0 4px; }
+.empty-hint { color:var(--text3); font-size:11px; font-style:italic; padding:12px; text-align:center; }
+
+.kv-table { width:100%; border-collapse:collapse; font-size:11px; margin-bottom:8px; }
+.kv-table th { padding:4px 6px; text-align:left; color:var(--text3); font-weight:600; border-bottom:1px solid var(--border); font-size:10px; }
+.kv-table td { padding:3px 6px; color:var(--text2); border-bottom:1px solid var(--border); vertical-align:top; word-break:break-word; }
+.kv-table tr:last-child td { border-bottom:none; }
+.node-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+
+.apply-item { font-family:'Consolas',monospace; font-size:10px; padding:3px 6px; background:var(--surface2); border-radius:3px; margin-bottom:2px; color:var(--text2); }
+.apply-item.plus { color:var(--green); }
+.apply-item.eq { color:var(--blue); }
+.apply-item.tilde { color:var(--yellow); }
+.apply-item.skip { color:var(--red); }
+
+::-webkit-scrollbar { width:5px; height:5px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+#toast { position:fixed; bottom:16px; right:16px; background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:8px 14px; font-size:11px; color:var(--text); display:none; z-index:999; box-shadow:0 4px 16px rgba(0,0,0,.4); }
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- Header -->
+<div id="header">
+  <h1>情感反映 v2 提取测试台</h1>
+  <span class="badge b-blue">SEAO v2</span>
+  <span class="badge b-green">帧式审计</span>
+  <span class="badge b-purple">DeepSeek</span>
+  <span id="status">未运行</span>
+</div>
+
+<!-- Controls -->
+<div id="controls">
+  <label>CSV：</label>
+  <select id="csv-select"><option value="">加载中…</option></select>
+  <label>Session：</label>
+  <select id="session-select"><option value="">请先选择 CSV</option></select>
+  <label>最多处理：</label>
+  <input type="number" id="max-turns" value="20" min="1" max="200" style="width:60px"/>
+  <label>轮</label>
+  <button id="run-btn">开始提取</button>
+  <span style="width:1px;height:20px;background:var(--border);margin:0 4px"></span>
+  <label>历史运行：</label>
+  <select id="run-select" style="min-width:260px"><option value="">— 选一个历史运行 —</option></select>
+  <button id="refresh-runs-btn" class="secondary" title="刷新历史运行列表">⟳</button>
+</div>
+
+<!-- Left: frames timeline -->
+<div id="timeline-panel">
+  <div class="panel-header">
+    <span>对话帧（一轮一帧）</span>
+    <span id="frame-count" style="font-size:10px">0</span>
+  </div>
+  <div id="frames"></div>
+</div>
+
+<!-- Middle: graph -->
+<div id="graph-panel">
+  <div id="graph-toolbar">
+    <span style="font-size:11px;color:var(--text2);font-weight:600;letter-spacing:.5px">SEAO 图谱（当前帧）</span>
+    <div id="graph-stats">
+      <span class="stat-chip" id="st-ent">实体:0</span>
+      <span class="stat-chip" id="st-n">节点:0</span>
+      <span class="stat-chip" id="st-e">边:0</span>
+      <span class="stat-chip" id="st-ev">事件:0</span>
+    </div>
+  </div>
+  <div id="graph-container">
+    <div id="graph-vis"></div>
+    <div id="legend">
+      <div class="lg-row">
+        <div class="lg-item"><div class="ldot" style="background:#7B68EE"></div>SELF</div>
+        <div class="lg-item"><div class="ldot" style="background:#6495ED"></div>PERSON</div>
+        <div class="lg-item"><div class="ldot" style="background:#9370DB"></div>IO</div>
+        <div class="lg-item"><div class="ldot" style="background:#95A5A6"></div>THING</div>
+        <div class="lg-item"><div class="ldot" style="background:#4A90E2"></div>S</div>
+        <div class="lg-item"><div class="ldot" style="background:#E74C3C"></div>E</div>
+        <div class="lg-item"><div class="ldot" style="background:#27AE60"></div>A</div>
+        <div class="lg-item"><div class="ldot" style="background:#F39C12"></div>O</div>
+      </div>
+      <div class="lg-row" title="基础边：实线">
+        <div class="lg-item"><div class="lline" style="background:#7F8C8D"></div>flow</div>
+        <div class="lg-item"><div class="lline" style="background:#16A085"></div>entity</div>
+        <div class="lg-item"><div class="lline" style="background:#F39C12"></div>abstract</div>
+        <div class="lg-item"><div class="lline" style="background:#8E44AD"></div>temporal</div>
+      </div>
+      <div class="lg-row" title="高级边：各自虚线 pattern + 不同颜色">
+        <div class="lg-item"><div class="lline dash-defense"></div>defense</div>
+        <div class="lg-item"><div class="lline dash-relational"></div>relational</div>
+        <div class="lg-item"><div class="lline dash-structural"></div>structural</div>
+        <div class="lg-item"><div class="lline dash-meta"></div>meta</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Right: detail tabs -->
+<div id="detail-panel">
+  <div id="detail-tabs">
+    <button class="tab-btn active" data-tab="dialogue">对话</button>
+    <button class="tab-btn" data-tab="prompt">Prompt</button>
+    <button class="tab-btn" data-tab="llm">LLM 输出</button>
+    <button class="tab-btn" data-tab="parsed">解析</button>
+    <button class="tab-btn" data-tab="apply">应用日志</button>
+    <button class="tab-btn" data-tab="graph">图谱快照</button>
+  </div>
+  <div id="detail-body">
+    <div class="tab-panel active" id="tab-dialogue"></div>
+    <div class="tab-panel" id="tab-prompt"></div>
+    <div class="tab-panel" id="tab-llm"></div>
+    <div class="tab-panel" id="tab-parsed"></div>
+    <div class="tab-panel" id="tab-apply"></div>
+    <div class="tab-panel" id="tab-graph"></div>
+  </div>
+</div>
+
+</div><!-- #app -->
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// 状态
+// ═══════════════════════════════════════════════════════════════════════════
+let ws = null;
+let frames = [];            // 当前所有帧
+let activeIndex = -1;       // 当前选中帧
+let network = null, nodesDS = null, edgesDS = null;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 初始化
+// ═══════════════════════════════════════════════════════════════════════════
+window.addEventListener('load', async () => {
+  initGraph();
+  initTabs();
+  await Promise.all([refreshCsvList(), refreshRunList()]);
+  document.getElementById('csv-select').addEventListener('change', onCsvChange);
+  document.getElementById('session-select').addEventListener('change', () => {});
+  document.getElementById('run-btn').addEventListener('click', startRun);
+  document.getElementById('refresh-runs-btn').addEventListener('click', refreshRunList);
+  document.getElementById('run-select').addEventListener('change', loadHistoricalRun);
+});
+
+function initGraph() {
+  nodesDS = new vis.DataSet();
+  edgesDS = new vis.DataSet();
+  network = new vis.Network(document.getElementById('graph-vis'), {nodes:nodesDS, edges:edgesDS}, {
+    nodes:{ font:{color:'#e2e8f0',size:11,face:'PingFang SC,sans-serif'}, borderWidth:1.5, shadow:{enabled:true,size:6,color:'rgba(0,0,0,.5)'} },
+    edges:{ font:{color:'#7d8490',size:9,face:'PingFang SC,sans-serif',strokeWidth:0}, smooth:{type:'curvedCW',roundness:.2}, length:190 },
+    physics:{ stabilization:{iterations:80}, barnesHut:{gravitationalConstant:-4500,springLength:180,springConstant:.04} },
+    interaction:{ hover:true, tooltipDelay:100 },
+  });
+}
+
+function initTabs() {
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CSV / Session 选择
+// ═══════════════════════════════════════════════════════════════════════════
+async function refreshCsvList() {
+  try {
+    const r = await fetch('/api/csv/list');
+    const d = await r.json();
+    const sel = document.getElementById('csv-select');
+    sel.innerHTML = '';
+    if (!d.files || d.files.length === 0) {
+      sel.innerHTML = '<option value="">（test/ 下没有 CSV）</option>';
+      return;
+    }
+    sel.innerHTML = '<option value="">— 请选择 —</option>' + d.files.map(f => `<option value="${f}">${f}</option>`).join('');
+  } catch (e) { toast('加载 CSV 失败：' + e); }
+}
+
+async function onCsvChange() {
+  const csv = document.getElementById('csv-select').value;
+  const sel = document.getElementById('session-select');
+  if (!csv) { sel.innerHTML = '<option value="">请先选择 CSV</option>'; return; }
+  sel.innerHTML = '<option>加载中…</option>';
+  try {
+    const r = await fetch(`/api/csv/${encodeURIComponent(csv)}/sessions`);
+    const d = await r.json();
+    if (!d.sessions || d.sessions.length === 0) {
+      sel.innerHTML = '<option value="">（无 session）</option>'; return;
+    }
+    sel.innerHTML = '<option value="">— 选择 session —</option>' + d.sessions.map(s =>
+      `<option value="${s.session_id}">#${s.session_id} · ${s.turns}轮 · ${escapeHtml(s.first_client_utterance||'').slice(0,40)}</option>`
+    ).join('');
+  } catch (e) { toast('加载 session 失败：' + e); sel.innerHTML = ''; }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 启动提取
+// ═══════════════════════════════════════════════════════════════════════════
+function startRun() {
+  const csv = document.getElementById('csv-select').value;
+  const sid = document.getElementById('session-select').value;
+  const mt = parseInt(document.getElementById('max-turns').value || '20');
+  if (!csv || !sid) { toast('请先选择 CSV 与 session'); return; }
+  frames = []; activeIndex = -1;
+  document.getElementById('frames').innerHTML = '';
+  document.getElementById('frame-count').textContent = '0';
+  clearAllTabs();
+  setStatus('连接中…');
+  closeWs();
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/run';
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    setStatus('运行中…');
+    ws.send(JSON.stringify({ type:'start', csv, session_id: sid, max_turns: mt }));
+    setRunButton(true);
+  };
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    handleWsMessage(m);
+  };
+  ws.onerror = () => { setStatus('WebSocket 错误'); setRunButton(false); };
+  ws.onclose = () => { setRunButton(false); };
+}
+
+function closeWs() { if (ws && ws.readyState === 1) ws.close(); ws = null; }
+
+function handleWsMessage(m) {
+  if (m.type === 'run_start') {
+    setStatus(`开始处理 ${m.total_turns} 轮对话`);
+  } else if (m.type === 'frame') {
+    addFrame(m.frame);
+  } else if (m.type === 'run_complete') {
+    setStatus(`完成 · run_id=${m.run_id}`);
+    setRunButton(false);
+    refreshRunList();
+  } else if (m.type === 'error') {
+    toast('错误：' + m.message);
+    setStatus('错误：' + m.message);
+    setRunButton(false);
+  }
+}
+
+function setRunButton(running) {
+  document.getElementById('run-btn').disabled = running;
+  document.getElementById('run-btn').textContent = running ? '运行中…' : '开始提取';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 帧管理与展示
+// ═══════════════════════════════════════════════════════════════════════════
+function addFrame(frame) {
+  frames.push(frame);
+  document.getElementById('frame-count').textContent = frames.length.toString();
+  document.getElementById('frames').appendChild(buildFrameElement(frame, frames.length - 1));
+  // 自动跳到最新帧
+  selectFrame(frames.length - 1);
+  // 滚动到底部
+  const fc = document.getElementById('frames');
+  fc.scrollTop = fc.scrollHeight;
+}
+
+function buildFrameElement(frame, idx) {
+  const el = document.createElement('div');
+  el.className = 'frame';
+  el.dataset.idx = idx.toString();
+  const role = frame.role || '';
+  const roleCls = role === '求助者' ? '客户' : (role === '支持者' ? '咨询师' : '');
+  const hasErr = !!frame.error;
+  const isExtracted = role === '求助者' && !hasErr && frame.extraction_parsed;
+  el.innerHTML = `
+    <div class="frame-hd">
+      <span>#${idx} · turn ${frame.narrative_time || 0}</span>
+      <span class="frame-role ${roleCls}">${role}</span>
+    </div>
+    <div class="frame-content">${escapeHtml(frame.content || '')}</div>
+    <div class="frame-meta">
+      ${role === '求助者' ? (hasErr ? '<span class="frame-badge err">错误</span>' : (isExtracted ? '<span class="frame-badge ok">已提取</span>' : '<span class="frame-badge">空</span>')) : '<span class="frame-badge">跳过</span>'}
+      ${frame.graph_full_dump ? `<span class="frame-badge">节点 ${Object.keys(frame.graph_full_dump.nodes||{}).length}</span>` : ''}
+      ${frame.graph_full_dump ? `<span class="frame-badge">边 ${Object.keys(frame.graph_full_dump.edges||{}).length}</span>` : ''}
+    </div>`;
+  el.addEventListener('click', () => selectFrame(idx));
+  return el;
+}
+
+function selectFrame(idx) {
+  if (idx < 0 || idx >= frames.length) return;
+  activeIndex = idx;
+  document.querySelectorAll('.frame').forEach(el => {
+    el.classList.toggle('active', parseInt(el.dataset.idx) === idx);
+  });
+  renderDetail(frames[idx]);
+  renderGraph(frames[idx]);
+}
+
+function renderDetail(frame) {
+  // 对话
+  const dialogueHtml = `
+    <div class="sec-label">帧元信息</div>
+    <table class="kv-table">
+      <tr><td style="width:120px;color:var(--text3)">frame_index</td><td>${frame.frame_index}</td></tr>
+      <tr><td style="color:var(--text3)">role</td><td>${escapeHtml(frame.role||'')}</td></tr>
+      <tr><td style="color:var(--text3)">narrative_time</td><td>${frame.narrative_time||0}</td></tr>
+      <tr><td style="color:var(--text3)">turn_summary</td><td>${escapeHtml(frame.turn_summary||'—')}</td></tr>
+      ${frame.error ? `<tr><td style="color:var(--red)">error</td><td style="color:var(--red)">${escapeHtml(frame.error)}</td></tr>` : ''}
+    </table>
+    <div class="sec-label">话语内容</div>
+    <div class="code-block">
+      <div class="code-header"><span class="code-lang">${escapeHtml(frame.role||'')}</span></div>
+      <div class="code-content">${escapeHtml(frame.content||'')}</div>
+    </div>
+    ${frame.note ? `<div class="empty-hint">${escapeHtml(frame.note)}</div>` : ''}
+  `;
+  document.getElementById('tab-dialogue').innerHTML = dialogueHtml;
+
+  // Prompt
+  const promptHtml = frame.extraction_prompt ? `
+    <div class="sec-label">System</div>
+    ${codeBlock('system', frame.llm_system || '—')}
+    <div class="sec-label">User Prompt</div>
+    ${codeBlock('prompt', frame.extraction_prompt)}
+  ` : '<div class="empty-hint">本帧未触发 LLM 提取</div>';
+  document.getElementById('tab-prompt').innerHTML = promptHtml;
+  bindCopyButtons(document.getElementById('tab-prompt'));
+
+  // LLM 输出
+  const llmHtml = frame.llm_output_raw ? codeBlock('raw', frame.llm_output_raw, true) : '<div class="empty-hint">本帧无 LLM 输出</div>';
+  document.getElementById('tab-llm').innerHTML = llmHtml;
+  bindCopyButtons(document.getElementById('tab-llm'));
+
+  // 解析
+  let parsedHtml = '';
+  if (frame.extraction_parsed) {
+    const p = frame.extraction_parsed;
+    parsedHtml += `<div class="sec-label">Summary</div><div class="code-content" style="background:var(--surface2);padding:7px;border-radius:5px">${escapeHtml(p.summary||'—')}</div>`;
+    parsedHtml += `<div class="sec-label">新实体 (${(p.new_entities||[]).length})</div>`;
+    parsedHtml += renderSimpleTable(p.new_entities || [], ['tmp_id','entity_type','canonical_label','aliases','relation_to_self']);
+    parsedHtml += `<div class="sec-label">新/更新节点 (${(p.new_or_updated_nodes||[]).length})</div>`;
+    parsedHtml += renderSimpleTable(p.new_or_updated_nodes || [], ['tmp_id','node_type','abstraction_level','status','e_primary_label','a_action_verb','o_description','s_entity_ref','s_aspect']);
+    parsedHtml += `<div class="sec-label">新/更新边 (${(p.new_or_updated_edges||[]).length})</div>`;
+    parsedHtml += renderSimpleTable(p.new_or_updated_edges || [], ['source_id','edge_type','target_id']);
+    parsedHtml += `<div class="sec-label">完整解析 JSON</div>` + codeBlock('json', JSON.stringify(p, null, 2));
+  } else {
+    parsedHtml = '<div class="empty-hint">本帧无解析结果</div>';
+  }
+  document.getElementById('tab-parsed').innerHTML = parsedHtml;
+  bindCopyButtons(document.getElementById('tab-parsed'));
+
+  // 应用日志
+  let applyHtml = '';
+  if (frame.apply_log && frame.apply_log.length) {
+    applyHtml = '<div class="sec-label">应用日志</div>';
+    frame.apply_log.forEach(line => {
+      let cls = '';
+      if (line.startsWith('[+')) cls = 'plus';
+      else if (line.startsWith('[=')) cls = 'eq';
+      else if (line.startsWith('[~')) cls = 'tilde';
+      else if (line.startsWith('[跳过')) cls = 'skip';
+      applyHtml += `<div class="apply-item ${cls}">${escapeHtml(line)}</div>`;
+    });
+  } else {
+    applyHtml = '<div class="empty-hint">本帧无应用日志</div>';
+  }
+  if (frame.id_map && Object.keys(frame.id_map).length) {
+    applyHtml += `<div class="sec-label">ID 映射（tmp_id → real_id）</div>`;
+    applyHtml += '<table class="kv-table"><tr><th>tmp</th><th>real</th></tr>';
+    Object.entries(frame.id_map).forEach(([k,v]) => {
+      applyHtml += `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`;
+    });
+    applyHtml += '</table>';
+  }
+  document.getElementById('tab-apply').innerHTML = applyHtml;
+
+  // 图谱快照（文本视图 + vis 数据）
+  let graphHtml = '';
+  if (frame.graph_summary_text) {
+    graphHtml += '<div class="sec-label">图谱摘要</div>' + codeBlock('summary', frame.graph_summary_text);
+  }
+  if (frame.graph_full_dump) {
+    graphHtml += `<div class="sec-label">完整 Dump</div>` + codeBlock('json', JSON.stringify(frame.graph_full_dump, null, 2));
+  }
+  document.getElementById('tab-graph').innerHTML = graphHtml || '<div class="empty-hint">无图谱数据</div>';
+  bindCopyButtons(document.getElementById('tab-graph'));
+}
+
+function renderGraph(frame) {
+  if (!frame.graph_vis || !network) return;
+  const vis = frame.graph_vis;
+  nodesDS.clear(); edgesDS.clear();
+  nodesDS.add(vis.nodes || []);
+  edgesDS.add(vis.edges || []);
+  network.redraw();
+  try { network.fit({ animation:{duration:400, easingFunction:'easeInOutQuad'} }); } catch {}
+  // 更新统计
+  const dump = frame.graph_full_dump || {};
+  const entCount = Object.keys(dump.entities || {}).length;
+  const nodeCount = Object.keys(dump.nodes || {}).length;
+  const edgeCount = Object.keys(dump.edges || {}).length;
+  const evCount = Object.keys(dump.event_anchors || {}).length;
+  document.getElementById('st-ent').textContent = '实体:' + entCount;
+  document.getElementById('st-n').textContent = '节点:' + nodeCount;
+  document.getElementById('st-e').textContent = '边:' + edgeCount;
+  document.getElementById('st-ev').textContent = '事件:' + evCount;
+}
+
+function clearAllTabs() {
+  ['tab-dialogue','tab-prompt','tab-llm','tab-parsed','tab-apply','tab-graph'].forEach(id => {
+    document.getElementById(id).innerHTML = '<div class="empty-hint">尚无数据</div>';
+  });
+  if (nodesDS) nodesDS.clear();
+  if (edgesDS) edgesDS.clear();
+  ['st-ent','st-n','st-e','st-ev'].forEach(id => {
+    const prefix = ({'st-ent':'实体:','st-n':'节点:','st-e':'边:','st-ev':'事件:'})[id];
+    document.getElementById(id).textContent = prefix + '0';
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 历史 JSONL 重播
+// ═══════════════════════════════════════════════════════════════════════════
+async function refreshRunList() {
+  try {
+    const r = await fetch('/api/runs'); const d = await r.json();
+    const sel = document.getElementById('run-select');
+    const prev = sel.value;
+    const runs = d.runs || [];
+    if (runs.length === 0) {
+      sel.innerHTML = '<option value="">（无历史运行）</option>';
+      return;
+    }
+    sel.innerHTML = '<option value="">— 选一个历史运行 —</option>' +
+      runs.map(r => {
+        const dt = new Date(r.mtime*1000).toLocaleString();
+        return `<option value="${r.run_id}">${r.run_id} · ${dt} · ${(r.size/1024).toFixed(1)}KB</option>`;
+      }).join('');
+    if (prev && runs.some(r => r.run_id === prev)) sel.value = prev;
+  } catch (e) { toast('拉取历史运行失败：' + e); }
+}
+
+async function loadHistoricalRun() {
+  const runId = document.getElementById('run-select').value;
+  if (!runId) return;
+  try {
+    closeWs();                  // 若正在跑，先停掉
+    setRunButton(false);
+    setStatus('加载历史运行 ' + runId + ' …');
+    const r = await fetch('/api/runs/' + encodeURIComponent(runId));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    frames = []; activeIndex = -1;
+    document.getElementById('frames').innerHTML = '';
+    clearAllTabs();
+
+    // 批量追加：只构造 DOM 与 frames 数组，不触发 selectFrame（避免每帧都重绘图）
+    const list = d.frames || [];
+    const frag = document.createDocumentFragment();
+    list.forEach((f, i) => {
+      frames.push(f);
+      frag.appendChild(buildFrameElement(f, i));
+    });
+    document.getElementById('frames').appendChild(frag);
+    document.getElementById('frame-count').textContent = frames.length.toString();
+
+    if (frames.length) selectFrame(0);  // 从第 0 帧开始看
+    setStatus(`已加载 ${d.frame_count} 帧 · ${runId}`);
+  } catch (e) {
+    toast('加载失败：' + e);
+    setStatus('加载失败');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 工具函数
+// ═══════════════════════════════════════════════════════════════════════════
+function setStatus(s) { document.getElementById('status').textContent = s; }
+function toast(s) {
+  const t = document.getElementById('toast'); t.textContent = s; t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, 2800);
+}
+
+function escapeHtml(s) {
+  return (s==null?'':String(s)).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function codeBlock(lang, content, tall) {
+  const id = 'c'+Math.random().toString(36).slice(2,8);
+  return `<div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">${escapeHtml(lang)}</span>
+      <button class="copy-btn" data-copy="${id}">复制</button>
+    </div>
+    <div class="code-content${tall?' tall':''}" id="${id}">${escapeHtml(content)}</div>
+  </div>`;
+}
+
+function bindCopyButtons(root) {
+  root.querySelectorAll('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.copy;
+      const el = document.getElementById(id);
+      if (!el) return;
+      navigator.clipboard.writeText(el.textContent).then(() => {
+        btn.classList.add('copied'); btn.textContent = '✓ 已复制';
+        setTimeout(() => { btn.classList.remove('copied'); btn.textContent = '复制'; }, 1200);
+      });
+    });
+  });
+}
+
+function renderSimpleTable(rows, cols) {
+  if (!rows || rows.length === 0) return '<div class="empty-hint" style="padding:6px">（无）</div>';
+  let h = '<table class="kv-table"><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+  rows.forEach(r => {
+    h += '<tr>' + cols.map(c => {
+      const v = r[c];
+      const s = Array.isArray(v) ? v.join(',') : (v==null ? '' : String(v));
+      return `<td>${escapeHtml(s)}</td>`;
+    }).join('') + '</tr>';
+  });
+  h += '</table>';
+  return h;
+}
+</script>
+</body>
+</html>

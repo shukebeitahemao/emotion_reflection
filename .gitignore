@@ -1,0 +1,39 @@
+# ── 环境变量与密钥 ──────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── 本地设计资料（不纳入版本控制）───────────────────────────────
+design/
+
+# ── 本地 AI 工具配置（含 API 令牌，切勿提交）────────────────────
+.claude/
+
+# ── Python ─────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+ENV/
+.eggs/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ── 运行产物与日志 ──────────────────────────────────────────────
+*.log
+emotion_reflection_part1/test/runs/
+
+# ── 本地归档 ────────────────────────────────────────────────────
+emotion_reflection_part1.zip
+
+# ── IDE / 操作系统 ──────────────────────────────────────────────
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
